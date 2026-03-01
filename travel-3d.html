@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="th">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>3D Train: Chiang Mai ⇆ Phitsanulok</title>
+    <style>
+        body {
+            margin: 0;
+            overflow: hidden;
+            background-color: #0d0d1a;
+            color: #ffffff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            display: flex;
+            flex-direction: column;
+            height: 100vh;
+        }
+
+        #info {
+            position: absolute;
+            top: 20px;
+            width: 100%;
+            text-align: center;
+            pointer-events: none;
+            z-index: 10;
+        }
+
+        h2 {
+            margin: 0;
+            font-size: 24px;
+            text-shadow: 0 2px 10px rgba(0, 0, 0, 0.8);
+            letter-spacing: 1px;
+        }
+
+        .legend {
+            position: absolute;
+            top: 80px;
+            left: 20px;
+            background: rgba(20, 20, 30, 0.75);
+            padding: 15px;
+            border-radius: 8px;
+            border: 1px solid #333;
+            box-shadow: 0 4px 15px rgba(0, 0, 0, 0.5);
+            backdrop-filter: blur(5px);
+            z-index: 10;
+            pointer-events: none;
+        }
+
+        .station-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            font-size: 14px;
+            margin: 8px 0;
+        }
+
+        .dot {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+        }
+
+        .dot-cm {
+            background: #00ffcc;
+            box-shadow: 0 0 8px #00ffcc;
+        }
+
+        .dot-ph {
+            background: #ff3366;
+            box-shadow: 0 0 8px #ff3366;
+        }
+
+        .dot-wp {
+            background: #aaaaaa;
+        }
+
+        .city-label {
+            position: absolute;
+            color: #ffffff;
+            font-size: 12px;
+            font-weight: bold;
+            padding: 4px 8px;
+            background: rgba(0, 0, 0, 0.6);
+            border: 1px solid rgba(255, 255, 255, 0.2);
+            border-radius: 4px;
+            pointer-events: none;
+            transform: translate(-50%, -150%);
+            white-space: nowrap;
+            opacity: 0.9;
+            transition: opacity 0.2s;
+            text-shadow: 0 1px 3px rgba(0, 0, 0, 1);
+        }
+
+        footer {
+            position: absolute;
+            bottom: 15px;
+            width: 100%;
+            text-align: center;
+            font-size: 13px;
+            color: #888;
+            pointer-events: none;
+            z-index: 10;
+        }
+    </style>
+</head>
+
+<body>
+
+    <div id="info">
+        <h2>🚂 3D Train Journey: เชียงใหม่ ⇆ พิษณุโลก</h2>
+    </div>
+
+    <div class="legend">
+        <h4 style="margin: 0 0 10px 0; border-bottom: 1px solid #555; padding-bottom: 5px;">📍 สถานที่สำคัญ</h4>
+        <div class="station-item">
+            <div class="dot dot-cm"></div> เชียงใหม่
+        </div>
+        <div class="station-item">
+            <div class="dot dot-ph"></div> พิษณุโลก
+        </div>
+        <div class="station-item">
+            <div class="dot dot-wp"></div> จุดแวะพัก / ทางผ่าน
+        </div>
+    </div>
+
+    <footer>
+        🤖 วิเคราะห์และสร้างโดย Oracle: Antigravity | อ้างอิงจาก Two Rivers (สองแคว)
+    </footer>
+
+    <!-- Three.js + OrbitControls -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+    <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+
+    <script>
+        // ข้อมูลจำลองพิกัดการเดินทาง เชียงใหม่ <-> พิษณุโลก
+        const waypoints = [
+            { name: "เชียงใหม่ (เริ่มต้น)", lat: 18.7883, lon: 98.9853, type: 'cm' },
+            { name: "ลำพูน", lat: 18.5744, lon: 99.0087, type: 'wp' },
+            { name: "ลำปาง", lat: 18.2888, lon: 99.4920, type: 'wp' },
+            { name: "อุตรดิตถ์", lat: 17.6201, lon: 100.0993, type: 'wp' },
+            { name: "พิษณุโลก (ปลายทาง)", lat: 16.8211, lon: 100.2659, type: 'ph' },
+            { name: "สุโขทัย", lat: 17.0055, lon: 99.8262, type: 'wp' },
+            { name: "ศรีสัชนาลัย", lat: 17.6974, lon: 99.7997, type: 'wp' },
+            { name: "ลำปาง", lat: 18.2888, lon: 99.4920, type: 'wp' },
+            { name: "เชียงใหม่ (ถึงบ้าน)", lat: 18.7883, lon: 98.9853, type: 'cm' } // วนกลับที่เดิม
+        ];
+
+        // ตั้งค่าตัวแปรศูนย์กลาง เพื่อให้แผนที่อยู่ตรงกลางจอ
+        const centerLat = 17.8;
+        const centerLon = 99.6;
+        const scale = 30; // 1 degree = 30 3D units
+
+        // เตรียมตัวแปร Three.js
+        const scene = new THREE.Scene();
+        scene.fog = new THREE.FogExp2(0x0d0d1a, 0.015);
+
+        const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+        camera.position.set(0, 35, 40);
+
+        const renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true });
+        renderer.setSize(window.innerWidth, window.innerHeight);
+        renderer.setPixelRatio(window.devicePixelRatio);
+        document.body.appendChild(renderer.domElement);
+
+        const controls = new THREE.OrbitControls(camera, renderer.domElement);
+        controls.enableDamping = true;
+        controls.dampingFactor = 0.05;
+        controls.maxPolarAngle = Math.PI / 2 - 0.1; // ห้ามมุมกล้องมุดใต้ดิน
+
+        // จัดแสง
+        const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+        scene.add(ambientLight);
+
+        const dirLight = new THREE.DirectionalLight(0xffffff, 0.8);
+        dirLight.position.set(20, 40, 20);
+        scene.add(dirLight);
+
+        // พื้นตาราง (Grid) แบบล้ำๆ
+        const gridHelper = new THREE.GridHelper(150, 75, 0x334455, 0x111122);
+        gridHelper.position.y = -0.5;
+        scene.add(gridHelper);
+
+        // คำนวณจุดบน 3D Space
+        const points3D = waypoints.map(wp => {
+            const x = (wp.lon - centerLon) * scale;
+            const z = -(wp.lat - centerLat) * scale;
+            return new THREE.Vector3(x, 0, z);
+        });
+
+        // สร้างเส้นทางโค้ง (CatmullRomCurve3)
+        const curve = new THREE.CatmullRomCurve3(points3D);
+        curve.closed = true;
+
+        // วาดเส้นทาง
+        const tubeGeom = new THREE.TubeGeometry(curve, 200, 0.2, 8, true);
+        const tubeMat = new THREE.MeshPhongMaterial({
+            color: 0x4da6ff,
+            emissive: 0x114488,
+            transparent: true,
+            opacity: 0.6
+        });
+        const track = new THREE.Mesh(tubeGeom, tubeMat);
+        scene.add(track);
+
+        // สร้าง Marker วงกลมบนพื้น และ HTML Labels สำหรับชื่อเมือง
+        const labels = [];
+        waypoints.forEach((wp, index) => {
+            if (index === waypoints.length - 1) return; // ไม่วาดซ้ำจุดสุดท้าย
+
+            const x = (wp.lon - centerLon) * scale;
+            const z = -(wp.lat - centerLat) * scale;
+
+            // กำหนดสีตามประเภทจุดพัก
+            let color = 0xaaaaaa;
+            let emissive = 0x222222;
+            if (wp.type === 'cm') { color = 0x00ffcc; emissive = 0x005544; }
+            if (wp.type === 'ph') { color = 0xff3366; emissive = 0x660022; }
+
+            const markerGeom = new THREE.CylinderGeometry(1, 1, 0.4, 32);
+            const markerMat = new THREE.MeshPhongMaterial({ color: color, emissive: emissive });
+            const marker = new THREE.Mesh(markerGeom, markerMat);
+            marker.position.set(x, -0.3, z);
+            scene.add(marker);
+
+            // สร้าง HTML Label
+            const labelEl = document.createElement('div');
+            labelEl.className = 'city-label';
+            labelEl.textContent = wp.name;
+            document.body.appendChild(labelEl);
+
+            labels.push({
+                element: labelEl,
+                pos: new THREE.Vector3(x, 1.5, z) // ยกสูงขึ้นนิดหน่อย
+            });
+        });
+
+        // -------------------------
+        // สร้างขบวนรถไฟ 3D แบบประกอบเอง
+        // -------------------------
+        const trainGroup = new THREE.Group();
+
+        // 1. ตัวเครื่องหลัก (Body) สีส้มแดง
+        const bodyGeom = new THREE.BoxGeometry(1.4, 1.5, 3.2);
+        const bodyMat = new THREE.MeshPhongMaterial({ color: 0xff4d4d });
+        const body = new THREE.Mesh(bodyGeom, bodyMat);
+        body.position.set(0, 1.2, 0);
+        trainGroup.add(body);
+
+        // 2. ห้องคนขับ (Cabin) สีเข้ม อยู่ด้านหลัง
+        const cabinGeom = new THREE.BoxGeometry(1.6, 2.2, 1.2);
+        const cabinMat = new THREE.MeshPhongMaterial({ color: 0x2a2a2a });
+        const cabin = new THREE.Mesh(cabinGeom, cabinMat);
+        cabin.position.set(0, 1.5, 1.0); // +Z คือด้านหลัง (เพราะตอนตั้ง lookAt เราจะให้พุ่งไปฝั่ง -Z)
+        trainGroup.add(cabin);
+
+        // 3. ปล่องควัน (Chimney) อยู่ด้านหน้า
+        const chimneyGeom = new THREE.CylinderGeometry(0.3, 0.4, 1.2, 16);
+        const chimneyMat = new THREE.MeshPhongMaterial({ color: 0xd0d0d0 });
+        const chimney = new THREE.Mesh(chimneyGeom, chimneyMat);
+        chimney.position.set(0, 2.2, -1.0); // -Z คือด้านหน้า
+        trainGroup.add(chimney);
+
+        // 4. ล้อรถไฟ (Wheels)
+        const wheelGeom = new THREE.CylinderGeometry(0.4, 0.4, 0.2, 16);
+        wheelGeom.rotateZ(Math.PI / 2); // จับล้อนอนให้ถูกต้อง
+        const wheelMat = new THREE.MeshPhongMaterial({ color: 0x111111 });
+
+        const wheelPositions = [
+            [-0.8, 0.4, -1.0], [0.8, 0.4, -1.0], // คู่หน้า
+            [-0.8, 0.4, 1.0], [0.8, 0.4, 1.0]    // คู่หลัง
+        ];
+
+        const wheels = [];
+        wheelPositions.forEach(pos => {
+            const w = new THREE.Mesh(wheelGeom, wheelMat);
+            w.position.set(...pos);
+            trainGroup.add(w);
+            wheels.push(w);
+        });
+
+        scene.add(trainGroup);
+
+
+        // ตัวแปรสำหรับคุม Animation
+        let fraction = 0;
+        const speed = 0.0008; // ความเร็วรถไฟ
+        const position = new THREE.Vector3();
+        const tangent = new THREE.Vector3();
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            // คำนวณตำแหน่งบนเส้นทางของรถไฟ
+            fraction += speed;
+            if (fraction > 1) fraction = 0; // ถึงปลายทางวนลูปกลับมา 0 ใหม่
+
+            curve.getPointAt(fraction, position);
+            curve.getTangentAt(fraction, tangent); // หาทิศทางข้างหน้า
+
+            // เลื่อนรถไฟไปที่ตำแหน่ง
+            trainGroup.position.copy(position);
+
+            // หันหน้ารถไฟตามเส้นทาง (Tangent)
+            const lookAtTarget = position.clone().add(tangent);
+            trainGroup.lookAt(lookAtTarget);
+
+            // หมุนล้อ
+            wheels.forEach(w => w.rotation.x -= 0.1);
+
+            controls.update();
+            renderer.render(scene, camera);
+
+            // อัปเดตตำแหน่ง HTML Labels ให้ตรงกับ 3D Camera Projection
+            const halfW = window.innerWidth / 2;
+            const halfH = window.innerHeight / 2;
+
+            labels.forEach(l => {
+                const posCopy = l.pos.clone();
+                posCopy.project(camera);
+
+                // ถ้า z > 1 แปลว่าอยู่หลังกล้อง (ไม่ต้องโชว์)
+                if (posCopy.z > 1) {
+                    l.element.style.opacity = 0;
+                } else {
+                    l.element.style.opacity = 0.9;
+                    const screenX = (posCopy.x * halfW) + halfW;
+                    const screenY = -(posCopy.y * halfH) + halfH;
+                    l.element.style.left = screenX + 'px';
+                    l.element.style.top = screenY + 'px';
+                }
+            });
+        }
+
+        animate();
+
+        // เมื่อย่อขยายหน้าจอ
+        window.addEventListener('resize', () => {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        });
+
+    </script>
+</body>
+
+</html>
